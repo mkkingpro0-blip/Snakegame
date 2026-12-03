@@ -1,0 +1,93 @@
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta charset="UTF-8">
+<style>
+body{margin:0; background:#0a2e00; color:white; font-family:Arial; text-align:center;}
+#top{padding:8px; font-size:19px; font-weight:bold; background:#1a4d00;}
+#scoreBoard{display:flex; justify-content:space-around; padding:6px; font-size:14px; background:#000;}
+#board{width:280px; height:280px; background:#001a00; margin:6px auto; display:block; border:3px solid #00ff00; border-radius:12px; touch-action:none;}
+#controls{width:270px; margin:6px auto; display:grid; grid-template-columns:1fr 1fr 1fr; grid-template-rows:65px 65px 65px; gap:8px;}
+#controls button{font-size:20px; font-weight:bold; border-radius:20px; border:none; background:#1a4d00; color:white; border:2px solid #00ff00; touch-action:none; user-select:none;}
+#controls button:active{background:#00ff00; color:#000; transform:scale(0.92);}
+#controls .centerBtn{background:#FFD700; color:#000;}
+#startBtn{padding:12px 35px; font-size:18px; background:#00ff00; color:black; font-weight:bold; border:none; border-radius:15px; margin:4px;}
+#msg{font-size:13px; min-height:18px; margin:2px; color:#ffff00;}
+#lockedMsg{background:#ff0000; padding:6px; font-weight:bold;}
+#speedBar{font-size:12px; color:#00ff00;}
+</style>
+</head>
+<body>
+<div id="top">FRIEND FACE SNAKE GAME</div>
+<div id="lockedMsg">LOCKED - FRIEND CAN ONLY PLAY!</div>
+<div id="scoreBoard"><span>Score: <b id="score">0</b></span><span>Best: <b id="best">0</b></span><span>Coins: <b id="coins">0</b></span></div>
+<p id="msg">Tap START</p>
+<p id="speedBar">Speed: Medium</p>
+<button id="startBtn">START GAME</button>
+<canvas id="board" width="640" height="640" style="width:280px; height:280px;"></canvas>
+<div id="controls">
+<div></div><button id="btnUp">UP</button><div></div>
+<button id="btnLeft">LEFT</button><button id="btnCenter" class="centerBtn">PLAY</button><button id="btnRight">RIGHT</button>
+<div></div><button id="btnDown">DOWN</button><div></div>
+</div>
+<script>
+var canvas=document.getElementById("board");
+var ctx=canvas.getContext("2d");
+ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
+var snake=[{x:8,y:8},{x:7,y:8},{x:6,y:8}];
+var prevSnake=JSON.parse(JSON.stringify(snake));
+var dir="right", food={x:12,y:8};
+var score=0, coins=0, best=0, gameInterval=null, soundOn=true, audioCtx=null;
+var speed=170, lastMoveTime=0;
+var dirQueue=[];
+function changeDir(d){
+  var last=dirQueue.length>0?dirQueue[dirQueue.length-1]:dir;
+  if(d==="up"&&last==="down")return; if(d==="down"&&last==="up")return;
+  if(d==="left"&&last==="right")return; if(d==="right"&&last==="left")return;
+  if(last===d)return; if(dirQueue.length<3)dirQueue.push(d);
+}
+var bgCanvas=document.createElement("canvas"); bgCanvas.width=640; bgCanvas.height=640;
+(function(){ var b=bgCanvas.getContext("2d"); b.fillStyle="#001a00"; b.fillRect(0,0,640,640); b.strokeStyle="#003300"; b.lineWidth=1; for(var g=0;g<=16;g++){ b.beginPath(); b.moveTo(g*40,0); b.lineTo(g*40,640); b.stroke(); b.beginPath(); b.moveTo(0,g*40); b.lineTo(640,g*40); b.stroke(); } })();
+
+// --- SHARE VERSION: Photo comes from file, NOT from phone storage ---
+// So everyone who gets the 3 files sees SAME photo, no reset!
+var headImg=new Image(); headImg.src="Head123.jpg";
+var foodImg=new Image(); foodImg.src="Samosa123.jpg";
+var eatSound = new Audio("Eat.mp3");
+
+function getAudio(){ if(!audioCtx){ try{ audioCtx=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return null; } } if(audioCtx&&audioCtx.state==="suspended")audioCtx.resume(); return audioCtx; }
+function playTone(f,d,t,v){ if(!soundOn)return; var c=getAudio(); if(!c)return; try{ var o=c.createOscillator(); var g=c.createGain(); o.connect(g); g.connect(c.destination); o.type=t; o.frequency.value=f; g.gain.value=v; o.start(); g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+d); o.stop(c.currentTime+d);}catch(e){} }
+function playEat(){ playTone(800,0.08,"square",0.15); }
+function playOver(){ playTone(300,0.4,"sawtooth",0.15); }
+function playStart(){ playTone(500,0.1,"sine",0.15); }
+function drawCircleImg(img,x,y,r,borderColor){ ctx.save(); ctx.beginPath(); ctx.arc(x+r,y+r,r,0,Math.PI*2); ctx.closePath(); ctx.clip(); ctx.drawImage(img,x,y,r*2,r*2); ctx.restore(); if(borderColor){ ctx.beginPath(); ctx.arc(x+r,y+r,r,0,Math.PI*2); ctx.strokeStyle=borderColor; ctx.lineWidth=5; ctx.stroke(); } }
+function draw(){
+  ctx.drawImage(bgCanvas,0,0);
+  var now=performance.now(); var t=1;
+  if(lastMoveTime>0&&gameInterval){ t=(now-lastMoveTime)/speed; if(t>1)t=1; t=Math.min(t*1.4,1); }
+  var fx=food.x*40, fy=food.y*40;
+  if(foodImg.complete&&foodImg.naturalWidth>0){ drawCircleImg(foodImg,fx-8,fy-8,28,null); }
+  else{ ctx.fillStyle="#ff00aa"; ctx.beginPath(); ctx.arc(fx+20,fy+20,20,0,Math.PI*2); ctx.fill(); }
+  for(var s=snake.length-1;s>=1;s--){ var cur=snake[s]; var prev=prevSnake[s]||cur; var ix=(prev.x+(cur.x-prev.x)*t)*40+2; var iy=(prev.y+(cur.y-prev.y)*t)*40+2; ctx.fillStyle="#00ff00"; ctx.fillRect(ix,iy,36,36); }
+  var hCur=snake[0]; var hPrev=prevSnake[0]||hCur; var hx=(hPrev.x+(hCur.x-hPrev.x)*t)*40; var hy=(hPrev.y+(hCur.y-hPrev.y)*t)*40;
+  if(headImg.complete&&headImg.naturalWidth>0){ drawCircleImg(headImg,hx-16,hy-16,36,"#FFD700"); }
+  else{ ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(hx+20,hy+20,28,0,Math.PI*2); ctx.fill(); }
+  document.getElementById("score").innerHTML=score; document.getElementById("coins").innerHTML=coins; document.getElementById("best").innerHTML=best;
+  var label=speed>180?"Slow":speed>120?"Medium":"Fast"; document.getElementById("speedBar").innerHTML="Speed: "+label;
+}
+function renderLoop(){ draw(); requestAnimationFrame(renderLoop); } renderLoop();
+function placeFood(){ var ok=false; while(!ok){ food={x:Math.floor(Math.random()*16),y:Math.floor(Math.random()*16)}; ok=true; for(var i=0;i<snake.length;i++){ if(snake[i].x===food.x&&snake[i].y===food.y){ ok=false; break; } } } }
+function restartTimer(){ if(gameInterval)clearInterval(gameInterval); gameInterval=setInterval(move,speed); lastMoveTime=performance.now(); }
+function gameOver(txt){ clearInterval(gameInterval); gameInterval=null; playOver(); if(score>best)best=score; document.getElementById("msg").innerHTML=txt+" Score "+score+" - Tap START again"; }
+function move(){ if(dirQueue.length>0)dir=dirQueue.shift(); prevSnake=JSON.parse(JSON.stringify(snake)); var head={x:snake[0].x,y:snake[0].y}; if(dir==="up")head.y--; if(dir==="down")head.y++; if(dir==="left")head.x--; if(dir==="right")head.x++; if(head.x<0||head.x>=16||head.y<0||head.y>=16){ gameOver("GAME OVER!"); return; } for(var i=0;i<snake.length;i++){ if(snake[i].x===head.x&&snake[i].y===head.y){ gameOver("GAME OVER! Ate itself!"); return; } } snake.unshift(head); if(head.x===food.x&&head.y===food.y){ score+=10; coins+=1; eatSound.play(); if(speed>110){ speed=Math.max(110,speed-4); restartTimer(); } placeFood(); } else snake.pop(); lastMoveTime=performance.now(); }
+function startGame(){ if(gameInterval)clearInterval(gameInterval); snake=[{x:8,y:8},{x:7,y:8},{x:6,y:8}]; prevSnake=JSON.parse(JSON.stringify(snake)); dir="right"; dirQueue=[]; score=0; coins=0; speed=170; placeFood(); restartTimer(); playStart(); document.getElementById("msg").innerHTML="GO! Eat Samosa + Chai!"; }
+document.getElementById("startBtn").onclick=function(){ startGame(); };
+document.getElementById("btnCenter").onclick=function(){ startGame(); };
+function bindBtn(id,d){ var el=document.getElementById(id); el.addEventListener("pointerdown",function(e){ changeDir(d); }); }
+bindBtn("btnUp","up"); bindBtn("btnDown","down"); bindBtn("btnLeft","left"); bindBtn("btnRight","right");
+var sx=0,sy=0;
+canvas.addEventListener("touchstart",function(e){ sx=e.touches[0].clientX; sy=e.touches[0].clientY; },{passive:true});
+canvas.addEventListener("touchend",function(e){ var dx=e.changedTouches[0].clientX-sx; var dy=e.changedTouches[0].clientY-sy; if(Math.abs(dx)>Math.abs(dy)){ changeDir(dx>0?"right":"left"); } else { changeDir(dy>0?"down":"up"); } },{passive:true});
+</script>
+</body>
+  </html>
